@@ -8,7 +8,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { SEVERITIES, type Severity } from "../shared/types.js";
+import { LIMITS, SEVERITIES, type Severity } from "../shared/types.js";
 import { captureDiagnosticContext, type DiagnosticContext } from "./context.js";
 import { processFiles, type ProcessedImage } from "./image-processing.js";
 import { captureBugReported, resolveReplayFields } from "./posthog.js";
@@ -67,11 +67,14 @@ export function BugReporter(props: BugReporterProps): React.ReactElement | null 
     theme = "system",
   } = props;
 
-  // Runtime validation: posthogProjectId is required and has no default.
+  // Runtime validation: posthogProjectId is required and has no default. Only
+  // validated when enabled — a disabled widget must perform no work (and must
+  // not throw), so a host may gate config resolution on `enabled`.
   if (
-    posthogProjectId === undefined ||
-    posthogProjectId === null ||
-    posthogProjectId === ""
+    enabled &&
+    (posthogProjectId === undefined ||
+      posthogProjectId === null ||
+      posthogProjectId === "")
   ) {
     throw new Error(
       "[bug-reporter] posthogProjectId is required and has no default.",
@@ -241,8 +244,8 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
         setFileError("Only image attachments are supported.");
       }
       const combinedCount = images.length + onlyImages.length;
-      if (combinedCount > 5) {
-        setFileError("At most 5 attachments are allowed.");
+      if (combinedCount > LIMITS.MAX_FILES) {
+        setFileError(`At most ${LIMITS.MAX_FILES} attachments are allowed.`);
         return;
       }
       try {
@@ -409,7 +412,7 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
                     id={`${titleId}-title`}
                     className="rbbr-input"
                     value={title}
-                    maxLength={300}
+                    maxLength={LIMITS.MAX_TITLE_LEN}
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </div>
@@ -467,7 +470,7 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
                     id={`${titleId}-reporter`}
                     className="rbbr-input"
                     value={stakeholder}
-                    maxLength={300}
+                    maxLength={LIMITS.MAX_STAKEHOLDER_LEN}
                     onChange={(e) => setStakeholder(e.target.value)}
                   />
                 </div>

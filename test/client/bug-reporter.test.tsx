@@ -61,6 +61,24 @@ describe("BugReporter — rendering", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("does no work (and does not throw) when disabled even without posthogProjectId", () => {
+    // A host may gate config resolution on `enabled`; a disabled widget must
+    // not validate or throw.
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() =>
+      render(
+        <BugReporter
+          {...baseProps({
+            enabled: false,
+            posthogProjectId: undefined as unknown as number,
+          })}
+        />,
+      ),
+    ).not.toThrow();
+    expect(document.querySelector(".rbbr-root")).toBeNull();
+    spy.mockRestore();
+  });
+
   it("portals a single .rbbr-root into document.body after mount and cleans up on unmount", () => {
     const { unmount } = render(<BugReporter {...baseProps()} />);
     const roots = document.body.querySelectorAll(".rbbr-root");

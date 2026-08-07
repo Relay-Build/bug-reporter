@@ -20,7 +20,10 @@ var LIMITS = {
   /** Maximum edge, in pixels, for a downscaled attachment. */
   MAX_IMAGE_EDGE_PX: 1600,
   /** Initial JPEG quality; reduced iteratively to stay within budget. */
-  INITIAL_JPEG_QUALITY: 0.8};
+  INITIAL_JPEG_QUALITY: 0.8,
+  /** Bounded field lengths for the text inputs. */
+  MAX_TITLE_LEN: 300,
+  MAX_STAKEHOLDER_LEN: 300};
 var FIELD = {
   TITLE: "title",
   DETAILS: "details",
@@ -325,7 +328,7 @@ function BugReporter(props) {
     position = "bottom-right",
     theme = "system"
   } = props;
-  if (posthogProjectId === void 0 || posthogProjectId === null || posthogProjectId === "") {
+  if (enabled && (posthogProjectId === void 0 || posthogProjectId === null || posthogProjectId === "")) {
     throw new Error(
       "[bug-reporter] posthogProjectId is required and has no default."
     );
@@ -450,8 +453,8 @@ function BugReporterPortal(props) {
         setFileError("Only image attachments are supported.");
       }
       const combinedCount = images.length + onlyImages.length;
-      if (combinedCount > 5) {
-        setFileError("At most 5 attachments are allowed.");
+      if (combinedCount > LIMITS.MAX_FILES) {
+        setFileError(`At most ${LIMITS.MAX_FILES} attachments are allowed.`);
         return;
       }
       try {
@@ -601,7 +604,7 @@ function BugReporterPortal(props) {
                         id: `${titleId}-title`,
                         className: "rbbr-input",
                         value: title,
-                        maxLength: 300,
+                        maxLength: LIMITS.MAX_TITLE_LEN,
                         onChange: (e) => setTitle(e.target.value)
                       }
                     )
@@ -662,7 +665,7 @@ function BugReporterPortal(props) {
                         id: `${titleId}-reporter`,
                         className: "rbbr-input",
                         value: stakeholder,
-                        maxLength: 300,
+                        maxLength: LIMITS.MAX_STAKEHOLDER_LEN,
                         onChange: (e) => setStakeholder(e.target.value)
                       }
                     )
