@@ -1,0 +1,333 @@
+/*
+ * Bug reporter widget styles.
+ *
+ * ISOLATION CONTRACT (enforced by test/client/css-scope.test.ts):
+ *  - Every selector is anchored under `.rbbr-root`.
+ *  - Every class is prefixed `rbbr-`; every custom property `--rbbr-`.
+ *  - No `:root`, `html`, `body`, bare tag, global wildcard, or unscoped
+ *    attribute selectors.
+ *  - The root and its descendants `all: revert` to shed inherited host styles,
+ *    then critical isolation properties are explicitly restored, with narrow
+ *    `!important` so a host `* { ... !important }` cannot win.
+ *  - Theme and position are root data attributes, never global classes.
+ */
+
+/* Hard reset: shed every inherited/host declaration inside the widget. */
+.rbbr-root,
+.rbbr-root *,
+.rbbr-root *::before,
+.rbbr-root *::after {
+  all: revert;
+  box-sizing: border-box !important;
+}
+
+/* Root: fixed layer, own stacking context, restored typography + tokens. */
+.rbbr-root {
+  position: fixed !important;
+  z-index: 2147483000 !important;
+  inset: auto 0 0 auto;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif !important;
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  color: var(--rbbr-fg);
+  -webkit-font-smoothing: antialiased;
+  text-align: left !important;
+
+  /* Design tokens (light default). */
+  --rbbr-bg: #ffffff;
+  --rbbr-fg: #1a1a1a;
+  --rbbr-muted: #6b7280;
+  --rbbr-border: #e5e7eb;
+  --rbbr-accent: #2563eb;
+  --rbbr-accent-fg: #ffffff;
+  --rbbr-danger: #dc2626;
+  --rbbr-surface: #f9fafb;
+  --rbbr-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+  --rbbr-radius: 10px;
+  --rbbr-gap: 12px;
+}
+
+/* Dark theme via root data attribute. */
+.rbbr-root[data-theme="dark"] {
+  --rbbr-bg: #1f2937;
+  --rbbr-fg: #f3f4f6;
+  --rbbr-muted: #9ca3af;
+  --rbbr-border: #374151;
+  --rbbr-accent: #3b82f6;
+  --rbbr-accent-fg: #ffffff;
+  --rbbr-danger: #f87171;
+  --rbbr-surface: #111827;
+  --rbbr-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* Position via root data attribute. */
+.rbbr-root[data-position="bottom-left"] {
+  inset: auto auto 0 0;
+}
+
+/* Trigger button. */
+.rbbr-root .rbbr-trigger {
+  position: fixed !important;
+  bottom: 20px;
+  right: 20px;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--rbbr-border) !important;
+  border-radius: 999px;
+  background: var(--rbbr-accent);
+  color: var(--rbbr-accent-fg);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: var(--rbbr-shadow);
+}
+
+.rbbr-root[data-position="bottom-left"] .rbbr-trigger {
+  right: auto;
+  left: 20px;
+}
+
+.rbbr-root .rbbr-trigger:focus-visible {
+  outline: 2px solid var(--rbbr-accent) !important;
+  outline-offset: 2px;
+}
+
+/* Backdrop + panel. */
+.rbbr-root .rbbr-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.rbbr-root .rbbr-panel {
+  position: fixed !important;
+  bottom: 20px;
+  right: 20px;
+  width: min(420px, calc(100vw - 40px));
+  max-height: min(80vh, 640px);
+  overflow: auto;
+  display: flex !important;
+  flex-direction: column;
+  gap: var(--rbbr-gap);
+  padding: 18px;
+  background: var(--rbbr-bg) !important;
+  color: var(--rbbr-fg) !important;
+  border: 1px solid var(--rbbr-border) !important;
+  border-radius: var(--rbbr-radius);
+  box-shadow: var(--rbbr-shadow);
+}
+
+.rbbr-root[data-position="bottom-left"] .rbbr-panel {
+  right: auto;
+  left: 20px;
+}
+
+.rbbr-root .rbbr-header {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rbbr-root .rbbr-title {
+  margin: 0 !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+}
+
+.rbbr-root .rbbr-close {
+  border: none !important;
+  background: transparent;
+  color: var(--rbbr-muted);
+  font-size: 18px !important;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.rbbr-root .rbbr-field {
+  display: flex !important;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rbbr-root .rbbr-label {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--rbbr-muted);
+}
+
+.rbbr-root .rbbr-input,
+.rbbr-root .rbbr-textarea {
+  width: 100% !important;
+  padding: 8px 10px;
+  border: 1px solid var(--rbbr-border) !important;
+  border-radius: 8px;
+  background: var(--rbbr-surface) !important;
+  color: var(--rbbr-fg) !important;
+  font: inherit !important;
+}
+
+.rbbr-root .rbbr-textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+
+.rbbr-root .rbbr-severity {
+  display: flex !important;
+  gap: 8px;
+}
+
+.rbbr-root .rbbr-severity-option {
+  flex: 1 1 0;
+  display: flex !important;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--rbbr-border) !important;
+  border-radius: 8px;
+  background: var(--rbbr-surface);
+  cursor: pointer;
+}
+
+.rbbr-root .rbbr-severity-option[data-selected="true"] {
+  border-color: var(--rbbr-accent) !important;
+  box-shadow: 0 0 0 1px var(--rbbr-accent) inset;
+}
+
+.rbbr-root .rbbr-severity-option:focus-visible {
+  outline: 2px solid var(--rbbr-accent) !important;
+  outline-offset: 2px;
+}
+
+.rbbr-root .rbbr-severity-code {
+  font-weight: 700 !important;
+}
+
+.rbbr-root .rbbr-severity-hint {
+  font-size: 11px !important;
+  color: var(--rbbr-muted);
+}
+
+.rbbr-root .rbbr-dropzone {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+  border: 1px dashed var(--rbbr-border) !important;
+  border-radius: 8px;
+  background: var(--rbbr-surface);
+  text-align: center !important;
+  cursor: pointer;
+}
+
+.rbbr-root .rbbr-dropzone[data-dragover="true"] {
+  border-color: var(--rbbr-accent) !important;
+}
+
+.rbbr-root .rbbr-previews {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.rbbr-root .rbbr-preview {
+  position: relative !important;
+  width: 72px;
+}
+
+.rbbr-root .rbbr-preview-img {
+  width: 72px !important;
+  height: 72px !important;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--rbbr-border) !important;
+  display: block !important;
+}
+
+.rbbr-root .rbbr-preview-size {
+  font-size: 10px !important;
+  color: var(--rbbr-muted);
+}
+
+.rbbr-root .rbbr-preview-remove {
+  position: absolute !important;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none !important;
+  background: var(--rbbr-danger);
+  color: #ffffff;
+  cursor: pointer;
+  line-height: 1 !important;
+}
+
+.rbbr-root .rbbr-error {
+  color: var(--rbbr-danger) !important;
+  font-size: 12px !important;
+}
+
+.rbbr-root .rbbr-status {
+  font-size: 13px !important;
+  color: var(--rbbr-muted);
+}
+
+.rbbr-root .rbbr-actions {
+  display: flex !important;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rbbr-root .rbbr-submit {
+  padding: 9px 16px;
+  border: none !important;
+  border-radius: 8px;
+  background: var(--rbbr-accent) !important;
+  color: var(--rbbr-accent-fg) !important;
+  font: inherit !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+
+.rbbr-root .rbbr-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.rbbr-root .rbbr-cancel {
+  padding: 9px 16px;
+  border: 1px solid var(--rbbr-border) !important;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--rbbr-fg) !important;
+  font: inherit !important;
+  cursor: pointer;
+}
+
+.rbbr-root .rbbr-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
