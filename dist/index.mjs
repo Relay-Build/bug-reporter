@@ -508,6 +508,14 @@ function BugReporterPortal(props) {
       if (result.ok) {
         setResultId(result.id);
         setPhase("success");
+      } else if (result.status === 403) {
+        console.error(
+          "[bug-reporter] Bug report endpoint returned 403: this app is misconfigured (the project label or ingest key does not match this app). A correctly configured app should never see this. Retrying will not help \u2014 fix the project/key configuration."
+        );
+        setPhase("error");
+        setFormError(
+          "Bug reporting is misconfigured for this app (wrong project or key). Please contact the developers \u2014 retrying will not help."
+        );
       } else {
         setPhase("error");
         setFormError(

@@ -315,6 +315,23 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
       if (result.ok) {
         setResultId(result.id);
         setPhase("success");
+      } else if (result.status === 403) {
+        // 403 = the project label / ingest key do not match this app (Base
+        // Camp's "wrong app" cross-check). This is a setup-time
+        // misconfiguration that a correctly configured production app should
+        // never hit; retrying will never succeed. Log it so a developer
+        // notices during integration.
+        console.error(
+          "[bug-reporter] Bug report endpoint returned 403: this app is " +
+            "misconfigured (the project label or ingest key does not match " +
+            "this app). A correctly configured app should never see this. " +
+            "Retrying will not help — fix the project/key configuration.",
+        );
+        setPhase("error");
+        setFormError(
+          "Bug reporting is misconfigured for this app (wrong project or " +
+            "key). Please contact the developers — retrying will not help.",
+        );
       } else {
         setPhase("error");
         setFormError(

@@ -31,7 +31,7 @@ A reusable in-app "Report a bug" widget for **any** Relay Next.js + Supabase cli
 - Fields: `title`, `details`, `severity` (`P0|P1|P2`), `stakeholder` (reporter name), `posthog_replay_url`, `posthog_session_id`, `idempotency_key`, `page_url` (optional), `project` (optional label; Base Camp cross-checks it, never routes on it)
 - Files: `files` (0..n **manual** image attachments). Total body must stay under ~4.5 MB (Vercel serverless body limit) on each hop; compress + cap client-side.
 
-**Response:** `200 { id, url }` (`url` is internal-only, not shown to the reporter); `401` bad key; `400` bad body; `413` over cap; duplicate `idempotency_key` returns the existing `id`.
+**Response:** `200 { id, url }` (`url` is internal-only, not shown to the reporter); `401` bad key; `403` project/key app mismatch (misconfiguration; non-retryable — the request's `project` label does not match the key's app); `400` bad body; `413` over cap; duplicate `idempotency_key` returns the existing `id`.
 
 **Account routing:** the widget never sends an account id. Base Camp resolves the client account **from the key**. Each client app ships its own key.
 

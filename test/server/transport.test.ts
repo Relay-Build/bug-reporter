@@ -32,8 +32,8 @@ describe("forwardToIngest", () => {
     expect(result).toEqual({ id: "abc", url: "internal://abc" });
   });
 
-  it("passes upstream 400/401/413 through", async () => {
-    for (const status of [400, 401, 413]) {
+  it("passes upstream 400/401/403/413 through", async () => {
+    for (const status of [400, 401, 403, 413]) {
       const fetchImpl = (async () =>
         new Response(JSON.stringify({ error: "x" }), {
           status,
@@ -47,6 +47,16 @@ describe("forwardToIngest", () => {
         }),
       ).rejects.toMatchObject({ status });
     }
+  });
+
+  it("surfaces upstream 403 as a distinct, non-502 app-mismatch error", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ error: "project/key app mismatch" }), {
+        status: 403,
+      })) as typeof fetch;
+    await expect(
+      forwardToIngest({ ingestUrl: "u", ingestKey: "k", form: form(), fetchImpl }),
+    ).rejects.toMatchObject({ status: 403, message: "project/key app mismatch" });
   });
 
   it("maps timeout (abort) to 504", async () => {

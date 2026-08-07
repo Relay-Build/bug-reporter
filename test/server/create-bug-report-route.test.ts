@@ -245,14 +245,24 @@ describe("createBugReportRoute — outbound form + key forwarding", () => {
 });
 
 describe("createBugReportRoute — upstream error mapping", () => {
-  it("maps upstream 400/401/413 through", async () => {
-    for (const mode of ["400", "401", "413"] as const) {
+  it("maps upstream 400/401/403/413 through", async () => {
+    for (const mode of ["400", "401", "403", "413"] as const) {
       ingest.reset();
       ingest.setMode(mode);
       const { POST } = route();
       const res = await POST(makeRequest(makeForm()));
       expect(res.status).toBe(Number(mode));
     }
+  });
+
+  it("surfaces an upstream 403 as 403 (never 502) with the app-mismatch reason", async () => {
+    ingest.setMode("403");
+    const { POST } = route();
+    const res = await POST(makeRequest(makeForm()));
+    expect(res.status).toBe(403);
+    expect(res.status).not.toBe(502);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("project/key app mismatch");
   });
 
   it("maps a 500 upstream to 502", async () => {

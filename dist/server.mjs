@@ -112,7 +112,7 @@ async function forwardToIngest(args) {
   } finally {
     clearTimeout(timer);
   }
-  if (response.status === 400 || response.status === 401 || response.status === 413) {
+  if (response.status === 400 || response.status === 401 || response.status === 403 || response.status === 413) {
     throw new TransportError(response.status, safeUpstreamMessage(response));
   }
   if (!response.ok) {
@@ -135,6 +135,8 @@ function safeUpstreamMessage(response) {
       return "bad request";
     case 401:
       return "unauthorized";
+    case 403:
+      return "project/key app mismatch";
     case 413:
       return "payload too large";
     default:

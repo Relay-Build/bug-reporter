@@ -10,6 +10,7 @@ export type MockMode =
   | "ok"
   | "400"
   | "401"
+  | "403"
   | "413"
   | "500"
   | "delayed"
@@ -68,6 +69,9 @@ export function createMockIngest(initialMode: MockMode = "ok"): MockIngest {
     }
     if (mode === "400") return jsonResponse(400, { error: "bad body" });
     if (mode === "401") return jsonResponse(401, { error: "bad key" });
+    if (mode === "403") {
+      return jsonResponse(403, { error: "project/key app mismatch" });
+    }
     if (mode === "413") return jsonResponse(413, { error: "too large" });
     if (mode === "500") return jsonResponse(500, { error: "boom" });
     if (mode === "malformed") {

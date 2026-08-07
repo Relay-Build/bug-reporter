@@ -6,7 +6,7 @@
  *
  * Usage: `npm run mock-ingest` (PORT env optional, default 8788).
  * Modes can be forced per-request with the `x-mock-mode` header:
- *   ok | 400 | 401 | 413 | 500 | delayed | malformed
+ *   ok | 400 | 401 | 403 | 413 | 500 | delayed | malformed
  */
 
 import { createServer } from "node:http";
@@ -44,6 +44,7 @@ const server = createServer((req, res) => {
     if (!hasKey) return send(401, { error: "missing key" });
     if (mode === "400") return send(400, { error: "bad body" });
     if (mode === "401") return send(401, { error: "bad key" });
+    if (mode === "403") return send(403, { error: "project/key app mismatch" });
     if (mode === "413") return send(413, { error: "too large" });
     if (mode === "500") return send(500, { error: "boom" });
     if (mode === "malformed") return send(200, "<<not json>>");

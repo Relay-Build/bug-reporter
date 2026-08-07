@@ -71,9 +71,16 @@ export async function forwardToIngest(
   }
 
   // Pass documented upstream client errors through unchanged.
+  //
+  // 403 is a terminal misconfiguration (the request's project label does not
+  // match the ingest key's app — the Base Camp "wrong app" cross-check). It is
+  // deliberately NOT mapped to 502: a 502/504 signals a transient/unexpected
+  // failure that a client may retry, whereas a 403 will never succeed on retry
+  // and must be surfaced as a distinct, non-retryable setup error.
   if (
     response.status === 400 ||
     response.status === 401 ||
+    response.status === 403 ||
     response.status === 413
   ) {
     throw new TransportError(response.status, safeUpstreamMessage(response));
@@ -103,6 +110,8 @@ function safeUpstreamMessage(response: Response): string {
       return "bad request";
     case 401:
       return "unauthorized";
+    case 403:
+      return "project/key app mismatch";
     case 413:
       return "payload too large";
     default:

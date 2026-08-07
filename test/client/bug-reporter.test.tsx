@@ -171,6 +171,33 @@ describe("BugReporter — submission", () => {
     expect(form.get("posthog_replay_url")).toBeNull();
   });
 
+  it("shows a non-retryable misconfig message and logs on a 403 (wrong app)", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "project/key app mismatch" }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const user = await openAndFill();
+    await user.click(screen.getByRole("button", { name: /send report/i }));
+
+    // Non-retryable, setup-focused message — never a "try again".
+    const alert = await screen.findByText(/misconfigured for this app/i);
+    expect(alert).toBeInTheDocument();
+    expect(screen.queryByText(/try again/i)).toBeNull();
+    // Still not treated as success.
+    expect(screen.queryByText(/report sent/i)).toBeNull();
+
+    // Logged for developer visibility, mentioning 403 / misconfiguration.
+    expect(errorSpy).toHaveBeenCalled();
+    const logged = errorSpy.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(logged).toMatch(/403/);
+    expect(logged).toMatch(/misconfigured/i);
+    errorSpy.mockRestore();
+  });
+
   it("reuses the idempotency key across a retry and never surfaces a Base Camp link", async () => {
     // First attempt fails (500, retryable), second succeeds.
     fetchMock
