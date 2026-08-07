@@ -1,0 +1,11 @@
+node_modules/
+coverage/
+*.log
+.DS_Store
+.env
+.env.*
+.vitest/
+*.tsbuildinfo
+
+# NOTE: dist/ is intentionally committed. Git-dependency consumers install the
+# repository tree and run no build step, so the built artifacts must be tracked.
