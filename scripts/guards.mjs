@@ -96,9 +96,17 @@ function dependencyPatterns(dep) {
 
 for (const file of files) {
   const rel = file.slice(root.length + 1);
-  // This guards script itself legitimately names the forbidden tokens; skip it
-  // (only relevant when scanning the real package root).
-  if (isDefaultRoot && rel === join("scripts", "guards.mjs")) continue;
+  // These two files legitimately contain the forbidden tokens as fixtures/
+  // patterns: the guard script itself and the test that proves the guard fires
+  // on a planted identifier. Skip them only when scanning the real package
+  // root (never when a test points us at a temp tree).
+  if (
+    isDefaultRoot &&
+    (rel === join("scripts", "guards.mjs") ||
+      rel === join("test", "guards.test.ts"))
+  ) {
+    continue;
+  }
 
   const content = readFileSync(file, "utf8");
 
