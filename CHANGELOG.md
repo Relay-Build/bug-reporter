@@ -3,9 +3,9 @@
 All notable changes to `@relay-build/bug-reporter` are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-08-07
 
-Initial reviewable release of the reusable, client-agnostic bug reporter.
+Initial release of the reusable, client-agnostic bug reporter.
 
 ### Added
 
@@ -17,6 +17,10 @@ Initial reviewable release of the reusable, client-agnostic bug reporter.
   rebuild, and a pure server-to-server transport with bounded timeout and safe
   error mapping (upstream 400/401/413 passthrough; timeout → 504; network / bad
   JSON / bad shape / unexpected → 502).
+- Terminal, non-retryable handling of upstream `403` (project/key app
+  mismatch): surfaced distinctly rather than as a transient `502`, with a
+  setup-focused client message and a `console.error` for integration
+  visibility.
 - PostHog replay integration without importing `posthog-js`: SDK-preferred
   replay URL with a `try/catch` hand-built fallback that degrades to `t=0`, and
   graceful omission of replay fields when recording is off or no session exists.
