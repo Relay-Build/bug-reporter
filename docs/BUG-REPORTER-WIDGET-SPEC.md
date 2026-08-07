@@ -1,138 +1,168 @@
-# Bug Reporter Widget — client-side spec (Relay)
+# Bug Reporter Widget — spec (Relay)
 
-**Status:** spec, ready to hand to a planning agent. Nothing built yet.
-**Audience:** a planning agent (to turn this into an implementation plan) + Kevin for review.
-**Companion doc (the other side, already written + pushed):** `Relay-Build/basecamp` branch `docs/bug-widget-ingest-spec`, file `docs/BUG-WIDGET-INGEST-SPEC.md`. That covers the Base Camp schema + ingest endpoint, owned by a coworker. This doc is the client side that talks to it.
+**Status:** spec, revised (v2). Ready to hand to a planning agent. No code yet.
+**What this is:** the spec for a **reusable, client-agnostic** in-app bug reporter that Relay installs into *any* Next.js + Supabase client app. It is not built for one client. Leopard v2 is only the first / reference integration.
+**Companion (the other side, already on main):** `Relay-Build/basecamp`, `docs/BUG-WIDGET-INGEST-SPEC.md` — the Base Camp schema + ingest endpoint, owned by a coworker. This side only calls its contract (§2).
+
+**Changes in this revision (for the planning agent to fold into the plan):**
+- The package is **client-agnostic**: no hardcoded client project ids, routes, or accounts. Everything client-specific is passed in as config at install time. Leopard is a reference example, not the design.
+- **html2canvas / automatic viewport capture is REMOVED.** PostHog session replay is the record of "what happened." Keep **manual** multi-attach only. The widget degrades gracefully when replay is off.
+- **Distribution decided:** install as a **git dependency** now (no registry); graduate to a private npm scope later. **Not** GitHub Packages.
+- Style isolation added; PostHog project id is a required prop with no default.
 
 ---
 
 ## 1. Purpose + ownership
 
-Build a reusable in-app **"Report a bug"** widget that drops into any Relay Next.js + Supabase client app. First target: the **Leopard v2 team (recruiter) app**. When a user hits a bug, the widget collects a title, details, severity (P0/P1/P2), screenshots, and a **PostHog session-replay link** (a recording of the moment), and sends it to Base Camp's bug tracker so Relay can triage it.
+A reusable in-app "Report a bug" widget for **any** Relay Next.js + Supabase client app. A user hits a bug, fills a short form (title, details, severity, optional manual screenshots), and the report lands in Relay's Base Camp bug tracker with a **PostHog session-replay link** to the moment. Same widget, many client apps, one central codebase.
+
+**Design principle: the package knows nothing about any client.** No client names, project ids, routes, or accounts are baked in. Every client-specific value is passed in as a prop or env at install time (the current user, the PostHog project id + host, the ingest URL + key, the feature flag, the `project` label). Adding a new client app means install + wire ~30 lines, with no change to the package.
 
 **Ownership split:**
-- **This doc / our side (Relay + Kevin):** the `@relay-build/bug-reporter` npm package (client widget + server proxy) and each client app's integration.
-- **Not us (coworker, separate repo):** the Base Camp schema additions + the ingest endpoint. We only call its contract (§2).
+- **This doc / us (Relay):** the `@relay-build/bug-reporter` package (client widget + server route factory) plus the thin per-app wiring.
+- **Not us (coworker, separate repo):** the Base Camp schema + ingest endpoint. We only call its contract (§2).
 
 ---
 
 ## 2. The contract we must satisfy (interface to Base Camp)
 
-The widget's job ends at producing this request; Base Camp owns everything after.
+**Request** — `POST <ingest url>`, `multipart/form-data`
+- Header: `x-bug-ingest-key` (server-side only; §5)
+- Fields: `title`, `details`, `severity` (`P0|P1|P2`), `stakeholder` (reporter name), `posthog_replay_url`, `posthog_session_id`, `idempotency_key`, `page_url` (optional), `project` (optional label; Base Camp cross-checks it, never routes on it)
+- Files: `files` (0..n **manual** image attachments). Total body must stay under ~4.5 MB (Vercel serverless body limit) on each hop; compress + cap client-side.
 
-**Request** — `POST <BASECAMP_INGEST_URL>` (e.g. `/api/webhooks/bug-ingest`), `multipart/form-data`
-- Header: `x-bug-ingest-key: <per-app key>` (server-side only; see §5)
-- Fields: `title`, `details`, `severity` (`P0|P1|P2`), `stakeholder` (reporter name), `posthog_replay_url`, `posthog_session_id`, `idempotency_key`, `page_url` (optional), `project` (optional label; Base Camp uses it only as a cross-check, never for routing)
-- Files: `files` (0..n, `image/*`). **Total body must stay under ~4.5 MB** (Vercel serverless request-body limit) on each hop (browser → our proxy → Base Camp). Compress + cap client-side.
+**Response:** `200 { id, url }` (`url` is internal-only, not shown to the reporter); `401` bad key; `400` bad body; `413` over cap; duplicate `idempotency_key` returns the existing `id`.
 
-**Response**
-- `200 { id, url }`. **`url` is internal-only** (Base Camp is `@relay.build` OAuth-gated, the reporter can't open it). The widget shows a confirmation, not the link.
-- `401` bad key · `400` bad body · `413` over the cap · duplicate `idempotency_key` returns the existing `id`.
-
-**Account routing:** the widget never sends an account id. Base Camp resolves the client account **from the key**. Each client app ships its own key. The optional `project` label lets Base Camp catch a key pasted into the wrong app.
+**Account routing:** the widget never sends an account id. Base Camp resolves the client account **from the key**. Each client app ships its own key.
 
 ---
 
 ## 3. Components
 
-### 3.1 Package `@relay-build/bug-reporter`
-- **Distribution:** private, GitHub Packages under a Relay-owned GitHub org. Consuming apps add a scoped `.npmrc` + a read token (also in Vercel build env). This is net-new infra to stand up.
-- **Build:** light bundler (tsup). Dual export map: `.` (client) + `./server` (Next route factory). Peer deps: `react`, `next`. `posthog-js` is **not** bundled (read the host singleton or accept a getter). `html2canvas-pro` (maintained fork) as a dep, **dynamically imported** so it stays out of the initial bundle.
-- **Exports:** the client `<BugReporter />` (§4), the server `createBugReportRoute()` (§5), and shared types.
+### 3.1 Package `@relay-build/bug-reporter` (the reusable unit)
+- **Contents:** a client React component `<BugReporter>` and a Next.js server route factory `createBugReportRoute()`, plus shared types. Zero client-specific logic.
+- **Build:** light bundler (tsup). Dual export map: `.` (client) + `./server`. Peer deps: `react`, `next`. **`posthog-js` is NOT a dependency** — the widget reads the host's `window.posthog` singleton (or an injected getter). **No `html2canvas`** (auto-capture removed).
+- **Styling:** ship the component CSS as a bundled asset so hosts need no Tailwind/setup, and **scope it** (a unique class prefix, or render the panel in a shadow root) so host styles and widget styles cannot bleed into each other.
+- **Distribution — decided:**
+  - **Now: git dependency.** Consuming apps pin the repo at a tag, e.g. `"@relay-build/bug-reporter": "github:Relay-Build/bug-reporter#v0.1.0"`. No registry. The package builds on install via a `prepare` script (or ships a committed `dist/`). Works across GitHub orgs with a repo-read deploy token / SSH key.
+  - **Later: a private npm scope `@relay-build`** once several client apps consume it (clean semver, one token works in any org).
+  - **Not GitHub Packages:** client apps live in each *client's* own GitHub org, so every install is cross-org, which is exactly where GitHub Packages auth is most painful.
 
-### 3.2 Host-app integration (Leopard first)
-- Mount `<BugReporter>` in `app/src/app/(app)/layout.tsx` as a new `"use client"` sibling to `<AppSidebar>`, prop-drilled `user`.
-- Add proxy route `app/src/app/api/bug-report/route.ts` via `createBugReportRoute` (§5).
-- Env: `BASECAMP_INGEST_URL`, `BASECAMP_INGEST_KEY` (bare-named, server-only, never `NEXT_PUBLIC_`).
-- Visibility toggle: a PostHog feature flag `bug-reporter` (flip launch on/off with no redeploy); fallback `NEXT_PUBLIC_BUG_REPORTER_ENABLED`.
+### 3.2 Per-app wiring (the thin part each client app adds)
+In each consuming app's own repo, ~30 lines:
+1. Add the dependency (git URL for now).
+2. Mount `<BugReporter {...config} />` in the authed layout, passing that app's `user`, PostHog project id + host, feature flag, and `project` label.
+3. Add one route: `export const { POST } = createBugReportRoute({ ingestUrl, ingestKey, getReporter })`.
+4. Set env: the ingest URL + key (server-only) and the flag.
+
+This wiring lives in the app's repo (that is what installing means), not in the package repo. Keep it copy-paste small.
 
 ---
 
 ## 4. Client widget detail
 
-**Props:** `user: { name; email? }` (display; the server re-derives the trusted value), `endpoint?` (default `/api/bug-report`), `project?` (label passed through to Base Camp's cross-check), `posthogProjectId` + `posthogHost?` (build the replay link; Leopard project id is `535632`, one PostHog org/project today), `getSessionId?` (default `window.posthog?.get_session_id?.()`), `enabled?` (visibility gate), plus position/theme.
+**Props** (all client values injected; no defaults that assume a client):
+```
+type BugReporterProps = {
+  user: { name: string; email?: string }
+  endpoint?: string                     // default "/api/bug-report"
+  project?: string                      // label passed to Base Camp's cross-check
+  posthogProjectId: string | number     // REQUIRED, no default; the app passes its own
+  posthogHost?: string                  // default "https://us.posthog.com"
+  getSessionId?: () => string | null | undefined   // default window.posthog?.get_session_id?.()
+  enabled?: boolean
+  appVersion?: string
+  position?: "bottom-right" | "bottom-left"
+  theme?: "light" | "dark" | "system"
+}
+```
 
-**UI:** a fixed-position bug-icon button → a panel with:
-- **Title** (short, soft 4-5 word guidance)
-- **Details** (textarea)
-- **Severity** (P0/P1/P2, labeled need-now / need-soon / nice-to-fix)
-- **Screenshots** (drag/drop + file picker, multiple) **plus an auto viewport capture** taken on open (html2canvas-pro, downscaled + JPEG-compressed, shown as a removable default attachment)
-- **Reporter** (prefilled from `user.name`, editable plain text)
+**UI:** a fixed bug-icon button opens an accessible panel (focus trap, Escape, focus restore) with: Title (short), Details (textarea), Severity (P0/P1/P2 labeled need-now / need-soon / nice-to-fix), Reporter (prefilled from `user.name`, editable), and **manual** screenshot attach (drag/drop + file picker, multiple, with previews + removal).
 
-**On open:** capture `getSessionId()`, `window.location.href`, viewport size, `navigator.userAgent`, an optional app version, and a client timestamp.
+**No automatic screenshot.** Session replay already captures the moment, so a static auto-shot is redundant and carries needless PII. Manual attachments are user-initiated, so the user controls their contents.
 
-**PostHog replay link:** the widget builds the URL client-side and sends both the URL and the session id. Format is `${posthogHost}/project/${posthogProjectId}/replay/${sessionId}?t=${offsetSeconds}` — **the planning agent must verify the exact format against a live replay link** (segment `replay` vs `replays`, and whether `t` is seconds or ms). Also fire `window.posthog?.capture('bug_reported', { title, severity })` at submit to pin a marker on the replay timeline.
+**On open, capture:** session id + replay URL, page URL, viewport size, user agent, optional app version, client timestamp.
 
-**Screenshots:** compress each (downscale to ~1600px max edge, JPEG ~0.8) and cap count + total body under the ~4.5 MB limit (§2). Documented upgrade path if that's ever too tight: a signed-URL direct-to-bucket upload minted by the Base Camp ingest (mirrors Leopard's resume upload) instead of forwarding bytes.
+**Replay link:** prefer `window.posthog.get_session_replay_url({ withTimestamp: true })` when available (it handles the ui_host / reverse-proxy correctly); otherwise build `${posthogHost}/project/${posthogProjectId}/replay/${sessionId}?t=${offsetSeconds}` from config. **Graceful degrade:** if there is no session id / recording (replay off or sampled out), skip the replay fields and still send the report + attachments. Never hard-depend on a recording existing.
 
-**On submit:** attach an `idempotency_key`, disable the button while sending, then show a **"report sent" confirmation** (optionally the returned `id` for support reference). Do **not** show a Base Camp link. Retryable error on failure.
+**Diagnostic context** (viewport / UA / app version / timestamp): the contract has no fields for these, so append them as a clearly delimited block at the end of `details` (e.g. under a `--- context ---` line). `page_url` is a real field. Base Camp could take a structured context blob later if the team wants `details` kept clean.
+
+**Screenshots:** compress manual images client-side (downscale to ~1600px max edge, JPEG ~0.8), cap count + total body under the ~4.5 MB limit (§2).
+
+**On submit:** attach an `idempotency_key` (one per draft, preserved across retries), disable the button while sending, fire `window.posthog?.capture('bug_reported', { title, severity })`, and POST same-origin multipart to `endpoint`. Success shows a **"report sent" confirmation** (optionally the returned `id`), never a Base Camp link. Retryable error on failure.
 
 ---
 
 ## 5. Server proxy route detail (`createBugReportRoute`)
 
-Returns a Next `{ POST }` handler the host mounts. Config `{ ingestUrl, ingestKey, getReporter? }`. It:
-- validates the payload (title/details/severity present, screenshot count + total size caps),
-- **stamps the trusted `stakeholder` server-side** via `getReporter()` (wired to the host's session); the client-sent name is display fallback only, so a user can't spoof another reporter,
-- forwards the multipart body to `ingestUrl` with the `x-bug-ingest-key` header, via a pure transport that takes the key as an argument,
-- returns Base Camp's `{ id, url }` to the widget.
-- `export const runtime = "nodejs"`. It sits behind the host app's auth middleware (Leopard `proxy.ts`), so only authenticated users can submit.
+Returns a Next `{ POST }` handler. Config `{ ingestUrl, ingestKey, getReporter? }`. It:
+- reads the body with a byte cap before parsing (reject oversized → `413`),
+- validates the payload (title/details/severity present, file count + size caps, image MIME),
+- **stamps the trusted `stakeholder` server-side** via `getReporter()` (client name is display fallback only),
+- **rebuilds the outbound FormData** (drops unknown fields, guarantees the trusted stakeholder),
+- forwards it to `ingestUrl` with the `x-bug-ingest-key` header via a pure transport that takes the key as an explicit argument (bounded timeout; map upstream 400/401/413 through, and network/timeout/bad-JSON to safe 502/504),
+- returns Base Camp's `{ id, url }`.
 
-**Key stays server-side:** `BASECAMP_INGEST_KEY` is read only here, never shipped to the browser. This is the whole reason for the proxy (vs. the widget calling Base Camp directly).
+`runtime = "nodejs"`. The key is read only here, never in the browser bundle. The route relies on the host app's auth middleware so only authenticated users can submit. Never log payloads, attachments, reporter fields, or the key.
 
 ---
 
-## 6. Reuse — Leopard patterns to build on (file paths)
+## 6. Reference integration: Leopard v2 (worked example, NOT the design)
 
-- **Reporter identity:** `getCurrentUser()` (`app/src/lib/auth/session.ts`, server-only, cached) prop-drilled into the layout; display name via `deriveDisplayName` (`app/src/components/app-shell/app-sidebar.tsx:28` = `nickname || fullName || email`). No client auth hook exists; follow the server-layout-passes-prop pattern.
-- **Server-only secret + pure transport:** mirror `app/src/lib/slack-client.ts` (fetch + backoff, key as arg) + `app/src/lib/server-only/slack.ts` (env read + `window` guard).
-- **PostHog:** already initialized as a singleton in `app/src/instrumentation-client.ts` with session recording on. `get_session_id()` available.
-- **PII scrub for any forwarded error/console context:** `app/src/lib/sentry-scrub.ts` (`scrubPII`).
-- **Env conventions:** `NEXT_PUBLIC_*` for browser, bare names for server secrets; no central env schema (`process.env.X!` at point of use).
+The first consumer, shown so the pattern is concrete. Every other client app does the equivalent, passing its own values. **Repo-path note:** the standalone `leopard-eng/leopard` repo root is flattened to `src/...` (earlier `app/src/...` paths were from a nested tree); target the real repo-relative paths.
+
+- Mount `<BugReporter>` in `src/app/(app)/layout.tsx` as a `"use client"` sibling to `<AppSidebar>`, prop-drilled `user` (display name via the existing `deriveDisplayName`), passing `posthogProjectId={535632}`, Leopard's flag, and its `project` label.
+- Proxy route `src/app/api/bug-report/route.ts` via `createBugReportRoute`, `getReporter` wired to `getCurrentUser()` (`src/lib/auth/session.ts`).
+- Env: `BASECAMP_INGEST_URL`, `BASECAMP_INGEST_KEY` (server-only); an install token / deploy key for the git dep in Vercel build env.
+- Toggle: PostHog feature flag `bug-reporter` (read via the existing posthog-js singleton); fallback `NEXT_PUBLIC_BUG_REPORTER_ENABLED`.
+- Reuse: `getCurrentUser` + prop-drill; the `server-only` + arg-injected-secret transport pattern (`lib/slack-client.ts` + `lib/server-only/slack.ts`); the PostHog singleton (`instrumentation-client.ts`, replay on); `scrubPII` (`lib/sentry-scrub.ts`) for any forwarded error context.
+
+`535632` and every other value here are **Leopard's**, passed in by Leopard. They do not live in the package.
 
 ---
 
 ## 7. Security + privacy
 
-- Ingest key server-only; verify it never reaches the client bundle (grep the built `.next` output).
-- Widget → our proxy is same-origin; our proxy → Base Camp is server-to-server. No browser-to-Base-Camp cross-origin.
-- **PII:** Leopard's session replay + an auto viewport screenshot capture candidate PII (replay is unmasked except passwords). Every bug carries that into Base Camp. Be deliberate: Base Camp access is internal-only (their side), and the planning agent should consider whether the auto-screenshot needs any masking for the recruiter surface.
+- Ingest key server-only; verify it is absent from the built client bundle (grep `.next`).
+- Widget → our proxy is same-origin; proxy → Base Camp is server-to-server. No browser-to-Base-Camp cross-origin.
+- With auto-capture removed, the only images are **user-initiated** manual attachments, so the reporter controls any PII in them. Session replay's PII posture is a per-client PostHog config, out of this widget's scope.
+- Style scoping (§3.1) so the widget cannot leak into or absorb host styles.
 
 ---
 
-## 8. Open questions / decisions for the planning agent
+## 8. Open questions / decisions
 
-1. Confirm the package scope `@relay-build/bug-reporter` and which Relay GitHub org owns the repo + GitHub Packages registry.
-2. **Verify the exact PostHog replay URL format** against a live recording before hardcoding it.
-3. Multi-project: keep `posthogProjectId` in widget config (default `535632`) so future client apps on their own PostHog projects deep-link correctly.
-4. Screenshot transport: ship v1 as compress-and-forward-through-the-proxy, or go straight to signed-URL direct-to-bucket? (Recommend forward for v1.)
-5. Should the widget send the optional `project` label for Base Camp's account cross-check? (Recommend yes.)
-6. Launch gating: PostHog feature flag vs a `NEXT_PUBLIC_` boolean.
-7. Later: mount in the company + candidate portals (v1 is the team app only).
+Mostly resolved this revision. Remaining:
+1. Package identity `@relay-build/bug-reporter` + repo-read access for consuming apps (a deploy token / PAT that can read the Relay-Build repo from the client's org). — Kevin.
+2. Confirm one real replay link opens correctly for a given client project + jump-to-timestamp accuracy (light check; the `get_session_replay_url` path removes the need to guess the URL format). — Kevin.
+3. The Base Camp canonical `project` label per client. — coworker.
+4. Launch gating: the PostHog flag is authoritative, the `NEXT_PUBLIC_` boolean is only a pre-flag fallback; start the flag off. — Kevin.
+
+Resolved: client-agnostic (no baked defaults), distribution (git-dep now / npm later), auto-capture removed, style isolation, `posthogProjectId` required.
 
 ---
 
-## 9. Build order (our side)
+## 9. Build order
 
-1. Scaffold the package repo + GitHub Packages registry; implement the widget + route factory + transport; publish `0.1.0`. Unit-test against a mock ingest so it doesn't block on Base Camp.
-2. Leopard: install, mount in `(app)/layout.tsx`, add the proxy route + env, gate behind the flag.
-3. End-to-end verify against the real Base Camp ingest once the coworker's endpoint is live.
+1. **Package:** scaffold + build boundary → server route factory + transport → client widget → tests + a mock ingest → tag `v0.1.0` (the git-dep reference). Fully unit-testable without the live Base Camp endpoint.
+2. **Per-app:** install (git dep), wire the ~30 lines (the Leopard reference integration in §6 first), env, flag.
+3. **Live end-to-end** once the coworker's ingest endpoint is up.
 
-Keep the package repo and the Leopard app changes as separately reviewable commits (distinct repos: package = Relay org; Leopard app = `leopard-eng/leopard` via `github-leopard`).
+The package repo and each client app are separately reviewable units.
 
 ---
 
 ## 10. Verification / acceptance
 
-- Widget renders only when `enabled`; form validates; the auto viewport shot is captured on open; manual multi-attach works; images compress under the cap.
-- Submit `POST`s to `/api/bug-report`; the proxy forwards to Base Camp with the key; the key is absent from the client bundle (grep `.next`).
-- `stakeholder` is stamped from the server session, not the client field.
-- The replay URL is correct and opens the right session at ~the bug moment.
-- Success shows a confirmation (no Base Camp link); a repeat submit with the same `idempotency_key` does not duplicate.
-- Package unit tests: route factory (payload validation, trusted-reporter stamping, key forwarding, error paths) + a form component test.
+- Package builds; **`posthog-js` and `html2canvas` are absent** from the bundle; the panel's styles are scoped (no host bleed).
+- Route factory: payload validation, trusted-reporter stamping, key forwarding, error mapping (400/401/413/timeout/network/bad-JSON/bad-shape). Mock ingest dedupes on the idempotency key.
+- Widget: hidden when disabled; manual multi-attach + removal + compression; graceful degrade when there is no replay; success confirmation (no Base Camp link); idempotency preserved across retries.
+- Install check: the git dependency resolves + builds in a consuming app's install.
+- Secret-leak: `BASECAMP_INGEST_KEY` / `x-bug-ingest-key` / the literal key value are absent from `.next` output + source maps.
+- Reporter is stamped server-side even if the client field is altered; the ingest header appears only on the server-to-server hop.
 
 ---
 
-## 11. Out of scope (owned elsewhere)
+## 11. Out of scope
 
-The Base Camp schema additions + the ingest endpoint (coworker; `docs/BUG-WIDGET-INGEST-SPEC.md` on `Relay-Build/basecamp`). We depend on that endpoint's contract (§2) for full end-to-end, but the package + its unit tests can be built against a mock first.
+The Base Camp schema + ingest endpoint (coworker; `docs/BUG-WIDGET-INGEST-SPEC.md`). Company/candidate portals (v1 is the internal/team surface). We depend on the ingest contract (§2) for full end-to-end, but the package + its tests build against a mock first.
