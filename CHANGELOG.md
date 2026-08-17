@@ -3,7 +3,7 @@
 All notable changes to `@relay-build/bug-reporter` are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-08-17
 
 Stable, server-stamped reporter identity via `submitter_email`.
 
