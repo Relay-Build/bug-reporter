@@ -11,29 +11,54 @@ endpoint (coworker-owned, separate repo) + each consumer app's thin wiring.
 
 ## 1. Problem
 
-Filtering Base Camp bugs "by person" produces 2–3 records per human because the
-join key is a **free-text reporter name** the user types (`Bob` / `Bob Smith` /
-`bob`). We want one stable identity per person.
+Filtering Base Camp bugs "by person" produces 2–3 records per human. The stated
+theory was "users type their name differently." **Inspecting the Leopard
+consumer disproves that** and pinpoints the real cause (see §1.1). The fix is:
 
-Two independent fixes are needed:
+- **Join on a stable key** — the logged-in **email**, not a display name.
 
-1. **Stop trusting client-typed identity** — lock the reporter field.
-2. **Join on a stable key** — the logged-in **email**, not a display name.
+Locking the UI field, the other half of the original ask, turns out to fix
+nothing here (§1.1) — it's worth doing only as UX polish.
+
+### 1.1 Root cause (confirmed in Leopard @ `#v0.1.0`)
+
+Leopard **already** wires `getReporter` server-side, so the client-typed name is
+**already overwritten** and never reaches Base Camp:
+
+```ts
+// leopard: src/app/api/bug-report/route.ts
+getReporter: async () => {
+  const u = await getCurrentUser();
+  if (!u) return null;              // → 401
+  return deriveDisplayName(u);      // ← the trusted stamp is a NAME
+}
+
+// leopard: src/lib/auth/display-name.ts
+deriveDisplayName = ({ nickname, fullName, email }) =>
+  nickname || fullName || email;   // mutable, optional, non-unique
+```
+
+So the trusted `stakeholder` is `nickname || fullName || email`. That value is
+**unstable and non-unique**: it changes when a user sets/clears a nickname or
+edits their full name, and two people can share a name. That — not user typing —
+is why one human yields several records.
+
+Meanwhile `CurrentUser.email` (Leopard's `src/lib/auth/session.ts`) is a
+guaranteed non-null `string`, unique per Supabase auth identity — **the stable
+key is already on the session, just not used as the key.** Leopard also already
+passes `user.email` into `<BugReporter user={{ name, email }} />`.
 
 ### Key architectural fact
 
-The trust guarantee already lives server-side in
-`createBugReportRoute({ getReporter })`: when configured, the server
-**overwrites** the browser-supplied reporter with a value derived from the
-authenticated session. Therefore:
+The trust guarantee lives server-side in `createBugReportRoute({ getReporter })`:
+when configured (as Leopard does), the server **overwrites** the browser-supplied
+reporter. Therefore:
 
-- **Locking the UI field is cosmetic.** A user can edit the DOM or hand-craft a
-  request; the real guarantee must stay server-side (`getReporter`). This
-  proposal keeps the guarantee there and treats the UI lock as UX polish.
-- The client-typed name only "wins" today when `getReporter` is **not** wired,
-  or when what it returns is itself unstable.
-- `user.email` is accepted as a prop today but **never sent** — email currently
-  goes nowhere.
+- **Locking the UI field is cosmetic** and, in Leopard, changes nothing — the
+  client name is already discarded server-side. Keep it only as UX polish.
+- The client-typed name only "wins" when `getReporter` is **not** wired.
+- `user.email` is accepted as a prop today but **never sent** to Base Camp —
+  email currently goes nowhere. This is the gap to close.
 
 ---
 
@@ -41,10 +66,27 @@ authenticated session. Therefore:
 
 | # | Decision | Choice |
 |---|----------|--------|
-| Q1 | Is `getReporter` wired in the consumer app(s) today? | **Unknown — must be inspected in Leopard** (see §8). Design must work either way. |
+| Q1 | Is `getReporter` wired in the consumer app(s) today? | **Yes — confirmed in Leopard** (`#v0.1.0`, server-stamped from the session). So this is a *wrong-key* problem, not an untrusted-client problem. |
 | Q2 | How does the stable identity reach Base Camp? | **New dedicated `reporter_email` field** (recommended). `stakeholder` demotes to optional display fallback. |
 | Q3 | Who owns the display name? | **Base Camp resolves the canonical name from the email** (its user tables). The widget does not send a trusted name. |
 | Q4 | Behavior when no trusted identity can be established? | **Degrade with a warning** (not fail-closed). |
+
+### 2.1 Interim mitigation available NOW (no package or Base Camp change)
+
+Because Leopard's `getReporter` already returns the string that becomes
+`stakeholder`, a **one-line Leopard change** keys every record on email today,
+with zero package work, zero Base Camp work, and no reinstall:
+
+```ts
+// leopard: src/app/api/bug-report/route.ts — return the stable key
+return u.email;                    // instead of deriveDisplayName(u)
+```
+
+Every report for a person then carries the identical `stakeholder` (their
+email), so "filter by person" collapses to one identity immediately. The only
+downside: the `stakeholder` column shows an email until Base Camp maps it to a
+name. This is a **stopgap** that buys time for the clean design below; it is not
+mutually exclusive with it.
 
 ---
 
@@ -142,11 +184,16 @@ type GetReporter = (req: Request) =>
 |------|--------|
 | **Base Camp** (coworker) | Accept `reporter_email`; resolve/display the canonical name from it; group/filter on it. **Must land first.** |
 | **Package** (this repo) | New `reporter_email` field end-to-end; `getReporter` returns `{ email }`; read-only reporter UI; degrade + warning; tests; version bump. |
-| **Consumer apps** (e.g. Leopard) | Update `getReporter` to return the session email; ensure `user.email` is passed; repoint the pinned tag + refresh lockfile. No other app code changes. |
+| **Consumer apps** (e.g. Leopard) | Change `getReporter` to return `{ email: u.email, name: deriveDisplayName(u) }`; `user.email` is already passed to the host; repoint the pinned tag (`#v0.1.0` → `#v0.2.0`) + refresh lockfile. No other app code changes. |
 
 ---
 
 ## 5. Implementation plan (phased)
+
+### Phase 0 — interim (optional, Leopard-only, ship anytime)
+- One-line Leopard change per §2.1 (`getReporter` returns `u.email`). No package
+  or Base Camp change, no reinstall. Immediate dedup relief; revert when the
+  clean design ships.
 
 ### Phase A — shared types & contract
 - Add `FIELD.REPORTER_EMAIL = "reporter_email"` to `src/shared/types.ts`.
@@ -220,19 +267,15 @@ client-agnostic + no-posthog-js/html2canvas guards).
 
 ## 8. Open items to resolve before building
 
-1. **Inspect Leopard's current wiring** (I could not reach `leopard-eng/leopard`
-   from the package repo). In the Leopard checkout, run:
-   ```bash
-   grep -rn "createBugReportRoute\|getReporter\|deriveDisplayName" src/app/api/bug-report src/lib/auth
-   ```
-   - If `getReporter` is already wired → this is mostly "return `{ email }`"
-     per app + the package field work.
-   - If not wired → the free-text name is flowing through untrusted today; the
-     package work + wiring closes it.
-2. **Confirm with the Base Camp owner** that `reporter_email` will be accepted
+1. ~~Inspect Leopard's current wiring.~~ **Resolved:** Leopard `#v0.1.0` wires
+   `getReporter` → `deriveDisplayName(getCurrentUser())`; email is on the session
+   and already passed to the client host (§1.1).
+2. **Decide interim vs. clean (or both):** ship the §2.1 one-line Leopard stopgap
+   now for immediate relief, and/or proceed to the dedicated-field design.
+3. **Confirm with the Base Camp owner** that `reporter_email` will be accepted
    and used for name resolution, and that unknown fields are ignored (not
    rejected) during the transition window.
-3. **Field name** — confirm `reporter_email` (vs `reporter_login`, `email`) with
+4. **Field name** — confirm `reporter_email` (vs `reporter_login`, `email`) with
    Base Camp so both sides match exactly.
-4. Confirm whether `user.email` should become a **required** prop now or in a
+5. Confirm whether `user.email` should become a **required** prop now or in a
    later major.
