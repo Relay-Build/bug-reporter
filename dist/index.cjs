@@ -22,13 +22,13 @@ var LIMITS = {
   /** Initial JPEG quality; reduced iteratively to stay within budget. */
   INITIAL_JPEG_QUALITY: 0.8,
   /** Bounded field lengths for the text inputs. */
-  MAX_TITLE_LEN: 300,
-  MAX_STAKEHOLDER_LEN: 300};
+  MAX_TITLE_LEN: 300};
 var FIELD = {
   TITLE: "title",
   DETAILS: "details",
   SEVERITY: "severity",
   STAKEHOLDER: "stakeholder",
+  SUBMITTER_EMAIL: "submitter_email",
   REPLAY_URL: "posthog_replay_url",
   SESSION_ID: "posthog_session_id",
   IDEMPOTENCY_KEY: "idempotency_key",
@@ -267,6 +267,9 @@ function buildSubmissionForm(input) {
   );
   form.set(FIELD.SEVERITY, input.severity);
   form.set(FIELD.STAKEHOLDER, input.stakeholder);
+  if (input.submitterEmail) {
+    form.set(FIELD.SUBMITTER_EMAIL, input.submitterEmail);
+  }
   form.set(FIELD.IDEMPOTENCY_KEY, input.idempotencyKey);
   if (input.pageUrl) form.set(FIELD.PAGE_URL, input.pageUrl);
   if (input.project) form.set(FIELD.PROJECT, input.project);
@@ -380,7 +383,8 @@ function BugReporterPortal(props) {
   const [title, setTitle] = react.useState("");
   const [details, setDetails] = react.useState("");
   const [severity, setSeverity] = react.useState("P1");
-  const [stakeholder, setStakeholder] = react.useState(user.name);
+  const stakeholder = user.name;
+  const submitterEmail = user.email;
   const [images, setImages] = react.useState([]);
   const [fileError, setFileError] = react.useState(null);
   const [formError, setFormError] = react.useState(null);
@@ -407,7 +411,6 @@ function BugReporterPortal(props) {
     setTitle("");
     setDetails("");
     setSeverity("P1");
-    setStakeholder(user.name);
     revokePreviews(images);
     setImages([]);
     setFileError(null);
@@ -498,6 +501,7 @@ function BugReporterPortal(props) {
       userDetails: details,
       severity,
       stakeholder,
+      submitterEmail,
       idempotencyKey,
       context,
       pageUrl: pageUrlRef.current,
@@ -537,6 +541,7 @@ function BugReporterPortal(props) {
     project,
     severity,
     stakeholder,
+    submitterEmail,
     title
   ]);
   return reactDom.createPortal(
@@ -673,10 +678,15 @@ function BugReporterPortal(props) {
                         id: `${titleId}-reporter`,
                         className: "rbbr-input",
                         value: stakeholder,
-                        maxLength: LIMITS.MAX_STAKEHOLDER_LEN,
-                        onChange: (e) => setStakeholder(e.target.value)
+                        readOnly: true,
+                        "aria-readonly": "true",
+                        tabIndex: -1
                       }
-                    )
+                    ),
+                    submitterEmail ? /* @__PURE__ */ jsxRuntime.jsxs("span", { className: "rbbr-severity-hint", children: [
+                      "Reporting as ",
+                      submitterEmail
+                    ] }) : null
                   ] }),
                   /* @__PURE__ */ jsxRuntime.jsxs("div", { className: "rbbr-field", children: [
                     /* @__PURE__ */ jsxRuntime.jsx("span", { className: "rbbr-label", children: "Attachments" }),

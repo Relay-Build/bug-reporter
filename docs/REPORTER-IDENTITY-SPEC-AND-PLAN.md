@@ -1,11 +1,19 @@
-# Reporter Identity — Spec & Implementation Plan (proposal)
+# Reporter Identity — Spec & Implementation Plan
 
-**Status:** proposal for review. No code has been written. Draft on branch
-`docs/reporter-identity`.
-**Applies to:** `@relay-build/bug-reporter` (this repo) + the Base Camp ingest
-endpoint (coworker-owned, separate repo) + each consumer app's thin wiring.
+**Status:** IMPLEMENTED in the package on branch `feat/submitter-email` (v0.2.0).
+**Applies to:** `@relay-build/bug-reporter` (this repo) + each consumer app's
+thin wiring.
 **Supersedes for the reporter field only:** the free-text `stakeholder` model in
 `docs/BUG-REPORTER-WIDGET-SPEC.md` §2/§4.
+
+> **Base Camp confirmed (no upstream work left).** The field name is
+> **`submitter_email`** (not the earlier proposed `reporter_email`), and the
+> ingest endpoint **already accepts it**: `bug_submitters.email` exists,
+> `resolveBugSubmitterId` dedupes by email, enriches a name-only record when an
+> email later arrives, and auto-links the submitter to a portal contact with a
+> matching email. The account's Bug submitters panel shows the email + contact
+> link. The only missing piece was the widget sending it — which this branch
+> does. Read `submitter_email` for `reporter_email` throughout below.
 
 ---
 

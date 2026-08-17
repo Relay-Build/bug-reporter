@@ -9,6 +9,7 @@ type FormShape = {
   details?: string;
   severity?: string;
   stakeholder?: string;
+  submitter_email?: string;
   idempotency_key?: string;
   page_url?: string;
   project?: string;
@@ -188,6 +189,76 @@ describe("createBugReportRoute — trusted reporter", () => {
     const { POST } = route({ getReporter: () => null });
     const res = await POST(makeRequest(makeForm()));
     expect(res.status).toBe(401);
+    expect(ingest.requests.length).toBe(0);
+  });
+
+  it("returns 401 when getReporter returns an identity with no email or name", async () => {
+    const { POST } = route({ getReporter: () => ({ email: "", name: "  " }) });
+    const res = await POST(makeRequest(makeForm()));
+    expect(res.status).toBe(401);
+    expect(ingest.requests.length).toBe(0);
+  });
+});
+
+describe("createBugReportRoute — submitter_email (stable key)", () => {
+  it("stamps the trusted email (normalized) and name from getReporter, overwriting spoofed client values", async () => {
+    const { POST } = route({
+      getReporter: () => ({ email: "  Ada@Example.COM ", name: "Ada L." }),
+    });
+    const res = await POST(
+      makeRequest(
+        makeForm({
+          stakeholder: "Spoofed Name",
+          submitter_email: "attacker@evil.test",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    const fields = ingest.requests[0]!.fields;
+    expect(fields.submitter_email).toBe("ada@example.com");
+    expect(fields.stakeholder).toBe("Ada L.");
+  });
+
+  it("prefers the trusted email even when getReporter returns email only (stakeholder falls back to client name)", async () => {
+    const { POST } = route({ getReporter: () => ({ email: "dev@team.io" }) });
+    const res = await POST(
+      makeRequest(
+        makeForm({ stakeholder: "Display Name", submitter_email: "spoof@x.io" }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    const fields = ingest.requests[0]!.fields;
+    expect(fields.submitter_email).toBe("dev@team.io");
+    expect(fields.stakeholder).toBe("Display Name");
+  });
+
+  it("degrades to the validated client email when getReporter is omitted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { POST } = route(); // no getReporter
+    const res = await POST(
+      makeRequest(makeForm({ submitter_email: "Client@Example.com" })),
+    );
+    expect(res.status).toBe(200);
+    // Normalized to lower-case by validation.
+    expect(ingest.requests[0]?.fields.submitter_email).toBe(
+      "client@example.com",
+    );
+    warn.mockRestore();
+  });
+
+  it("omits submitter_email entirely when no email is available", async () => {
+    const { POST } = route({ getReporter: () => "Name Only" });
+    const res = await POST(makeRequest(makeForm()));
+    expect(res.status).toBe(200);
+    expect(ingest.requests[0]?.fields.submitter_email).toBeUndefined();
+  });
+
+  it("rejects a malformed client submitter_email with 400", async () => {
+    const { POST } = route();
+    const res = await POST(
+      makeRequest(makeForm({ submitter_email: "not-an-email" })),
+    );
+    expect(res.status).toBe(400);
     expect(ingest.requests.length).toBe(0);
   });
 });

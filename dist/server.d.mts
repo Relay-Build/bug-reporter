@@ -1,32 +1,4 @@
 /**
- * Next.js route factory. Returns a `{ POST }` handler that validates an
- * incoming bug report, stamps a trusted reporter, and forwards it to the
- * Base Camp ingest endpoint via the pure transport.
- *
- * The factory is client-agnostic: the host passes its own ingest URL, key, and
- * reporter resolver. No client value is baked in.
- */
-/**
- * Resolve the trusted reporter display name from the request (typically from
- * the host's session). Return `null`/`undefined` when no authenticated
- * reporter can be identified — the route then answers `401`.
- */
-type GetReporter = (request: Request) => string | null | undefined | Promise<string | null | undefined>;
-type CreateBugReportRouteConfig = {
-    ingestUrl: string;
-    ingestKey: string;
-    getReporter?: GetReporter;
-    /** Override the upstream timeout (ms). Mainly for tests. */
-    timeoutMs?: number;
-    /** Injectable fetch for tests. */
-    fetchImpl?: typeof fetch;
-};
-type BugReportRoute = {
-    POST: (request: Request) => Promise<Response>;
-};
-declare function createBugReportRoute(config: CreateBugReportRouteConfig): BugReportRoute;
-
-/**
  * Shared types and validation constants for @relay-build/bug-reporter.
  *
  * This module is client-agnostic. It must never contain a client name, a
@@ -66,6 +38,7 @@ declare const LIMITS: {
     readonly MAX_PAGE_URL_LEN: 2000;
     readonly MAX_PROJECT_LEN: 200;
     readonly MAX_STAKEHOLDER_LEN: 300;
+    readonly MAX_SUBMITTER_EMAIL_LEN: 320;
     readonly MAX_SESSION_ID_LEN: 200;
     readonly MAX_REPLAY_URL_LEN: 2000;
     readonly MAX_IDEMPOTENCY_KEY_LEN: 200;
@@ -75,6 +48,23 @@ declare const LIMITS: {
 /** Accepted attachment MIME types (manual image attachments only). */
 declare const ALLOWED_IMAGE_MIME: readonly ["image/jpeg", "image/png", "image/webp", "image/gif"];
 declare function isAllowedImageMime(mime: string): boolean;
+/**
+ * Conservative plausibility check for an email used as the stable submitter
+ * key. Deliberately lenient (one `@`, a dot in the domain, no spaces) — real
+ * validation of a login identity happens upstream; this only rejects garbage.
+ */
+declare function isPlausibleEmail(value: string): boolean;
+/** Normalize an email to a stable key: trimmed + lower-cased. */
+declare function normalizeEmail(value: string): string;
+/**
+ * A resolved reporter identity. `email` is the stable, unique join key Base
+ * Camp dedupes/links on (`submitter_email`); `name` is an optional display
+ * name Base Camp may enrich or override from the email.
+ */
+type ReporterIdentity = {
+    email: string;
+    name?: string;
+};
 /** The success payload returned by the Base Camp ingest endpoint (§2). */
 type IngestSuccess = {
     id: string;
@@ -87,6 +77,7 @@ declare const FIELD: {
     readonly DETAILS: "details";
     readonly SEVERITY: "severity";
     readonly STAKEHOLDER: "stakeholder";
+    readonly SUBMITTER_EMAIL: "submitter_email";
     readonly REPLAY_URL: "posthog_replay_url";
     readonly SESSION_ID: "posthog_session_id";
     readonly IDEMPOTENCY_KEY: "idempotency_key";
@@ -96,6 +87,38 @@ declare const FIELD: {
 };
 /** Header carrying the ingest key on the server-to-server hop (§2, §5). */
 declare const INGEST_KEY_HEADER = "x-bug-ingest-key";
+
+/**
+ * Next.js route factory. Returns a `{ POST }` handler that validates an
+ * incoming bug report, stamps a trusted reporter, and forwards it to the
+ * Base Camp ingest endpoint via the pure transport.
+ *
+ * The factory is client-agnostic: the host passes its own ingest URL, key, and
+ * reporter resolver. No client value is baked in.
+ */
+
+/**
+ * Resolve the trusted reporter from the request (typically from the host's
+ * session). Return:
+ *  - a `ReporterIdentity` (`{ email, name? }`) — preferred: `email` is the
+ *    stable key stamped as `submitter_email`;
+ *  - a bare `string` — legacy: treated as the display name only (no email);
+ *  - `null`/`undefined` — no authenticated reporter, the route answers `401`.
+ */
+type GetReporter = (request: Request) => string | ReporterIdentity | null | undefined | Promise<string | ReporterIdentity | null | undefined>;
+type CreateBugReportRouteConfig = {
+    ingestUrl: string;
+    ingestKey: string;
+    getReporter?: GetReporter;
+    /** Override the upstream timeout (ms). Mainly for tests. */
+    timeoutMs?: number;
+    /** Injectable fetch for tests. */
+    fetchImpl?: typeof fetch;
+};
+type BugReportRoute = {
+    POST: (request: Request) => Promise<Response>;
+};
+declare function createBugReportRoute(config: CreateBugReportRouteConfig): BugReportRoute;
 
 /**
  * Pure server-to-server transport to the Base Camp ingest endpoint.
@@ -135,6 +158,11 @@ type ValidatedReport = {
     idempotencyKey: string;
     /** Reporter display name from the client (fallback only; may be overwritten). */
     clientStakeholder: string;
+    /**
+     * Reporter email from the client (fallback only; overwritten by the trusted
+     * getReporter email when configured). Normalized + shape-checked.
+     */
+    clientSubmitterEmail?: string;
     pageUrl?: string;
     project?: string;
     posthogSessionId?: string;
@@ -150,9 +178,10 @@ declare function validateReport(form: FormData): ValidatedReport;
 /**
  * Rebuild the outbound FormData from validated values only. Drops unknown
  * fields, appends optional values only when present, and guarantees the
- * trusted stakeholder value.
+ * trusted stakeholder value. `submitterEmail` (the stable key) is appended
+ * only when a value is available (trusted or client fallback).
  */
-declare function buildOutboundForm(report: ValidatedReport, trustedStakeholder: string): FormData;
+declare function buildOutboundForm(report: ValidatedReport, trustedStakeholder: string, submitterEmail?: string): FormData;
 
 /** A validation failure the route maps directly to a status + safe message. */
 declare class ValidationError extends Error {
@@ -165,4 +194,4 @@ declare class TransportError extends Error {
     constructor(status: number, message: string);
 }
 
-export { ALLOWED_IMAGE_MIME, type BugReportRoute, type CreateBugReportRouteConfig, FIELD, type ForwardArgs, type GetReporter, INGEST_KEY_HEADER, type IngestSuccess, LIMITS, SEVERITIES, type Severity, TransportError, type ValidatedReport, ValidationError, buildOutboundForm, createBugReportRoute, forwardToIngest, isAllowedImageMime, isSeverity, validateReport };
+export { ALLOWED_IMAGE_MIME, type BugReportRoute, type CreateBugReportRouteConfig, FIELD, type ForwardArgs, type GetReporter, INGEST_KEY_HEADER, type IngestSuccess, LIMITS, type ReporterIdentity, SEVERITIES, type Severity, TransportError, type ValidatedReport, ValidationError, buildOutboundForm, createBugReportRoute, forwardToIngest, isAllowedImageMime, isPlausibleEmail, isSeverity, normalizeEmail, validateReport };

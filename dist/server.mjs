@@ -27,6 +27,7 @@ var LIMITS = {
   MAX_PAGE_URL_LEN: 2e3,
   MAX_PROJECT_LEN: 200,
   MAX_STAKEHOLDER_LEN: 300,
+  MAX_SUBMITTER_EMAIL_LEN: 320,
   MAX_SESSION_ID_LEN: 200,
   MAX_REPLAY_URL_LEN: 2e3,
   MAX_IDEMPOTENCY_KEY_LEN: 200,
@@ -42,11 +43,19 @@ var ALLOWED_IMAGE_MIME = [
 function isAllowedImageMime(mime) {
   return ALLOWED_IMAGE_MIME.includes(mime);
 }
+function isPlausibleEmail(value) {
+  if (value.length > LIMITS.MAX_SUBMITTER_EMAIL_LEN) return false;
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+}
+function normalizeEmail(value) {
+  return value.trim().toLowerCase();
+}
 var FIELD = {
   TITLE: "title",
   DETAILS: "details",
   SEVERITY: "severity",
   STAKEHOLDER: "stakeholder",
+  SUBMITTER_EMAIL: "submitter_email",
   REPLAY_URL: "posthog_replay_url",
   SESSION_ID: "posthog_session_id",
   IDEMPOTENCY_KEY: "idempotency_key",
@@ -201,6 +210,19 @@ function validateReport(form) {
     FIELD.STAKEHOLDER,
     LIMITS.MAX_STAKEHOLDER_LEN
   );
+  const rawSubmitterEmail = optionalBounded(
+    readString(form, FIELD.SUBMITTER_EMAIL),
+    FIELD.SUBMITTER_EMAIL,
+    LIMITS.MAX_SUBMITTER_EMAIL_LEN
+  );
+  let clientSubmitterEmail;
+  if (rawSubmitterEmail !== void 0) {
+    const normalized = normalizeEmail(rawSubmitterEmail);
+    if (!isPlausibleEmail(normalized)) {
+      throw new ValidationError(400, "field submitter_email is not a valid email");
+    }
+    clientSubmitterEmail = normalized;
+  }
   const pageUrl = optionalBounded(
     readString(form, FIELD.PAGE_URL),
     FIELD.PAGE_URL,
@@ -262,6 +284,7 @@ function validateReport(form) {
     severity,
     idempotencyKey,
     clientStakeholder,
+    clientSubmitterEmail,
     pageUrl,
     project,
     posthogSessionId,
@@ -269,13 +292,16 @@ function validateReport(form) {
     files
   };
 }
-function buildOutboundForm(report, trustedStakeholder) {
+function buildOutboundForm(report, trustedStakeholder, submitterEmail) {
   const out = new FormData();
   out.set(FIELD.TITLE, report.title);
   out.set(FIELD.DETAILS, report.details);
   out.set(FIELD.SEVERITY, report.severity);
   out.set(FIELD.IDEMPOTENCY_KEY, report.idempotencyKey);
   out.set(FIELD.STAKEHOLDER, trustedStakeholder);
+  if (submitterEmail !== void 0 && submitterEmail.length > 0) {
+    out.set(FIELD.SUBMITTER_EMAIL, submitterEmail);
+  }
   if (report.pageUrl !== void 0) out.set(FIELD.PAGE_URL, report.pageUrl);
   if (report.project !== void 0) out.set(FIELD.PROJECT, report.project);
   if (report.posthogSessionId !== void 0) {
@@ -291,6 +317,20 @@ function buildOutboundForm(report, trustedStakeholder) {
 }
 
 // src/server/create-bug-report-route.ts
+function normalizeReporter(resolved) {
+  if (resolved == null) return null;
+  if (typeof resolved === "string") {
+    const name2 = resolved.trim();
+    return name2.length > 0 ? { name: name2 } : null;
+  }
+  const email = resolved.email ? normalizeEmail(resolved.email) : "";
+  const name = resolved.name ? resolved.name.trim() : "";
+  if (email.length === 0 && name.length === 0) return null;
+  return {
+    email: email.length > 0 ? email : void 0,
+    name: name.length > 0 ? name : void 0
+  };
+}
 function isProduction() {
   return typeof process !== "undefined" && process.env?.NODE_ENV === "production";
 }
@@ -337,14 +377,24 @@ function createBugReportRoute(config) {
       }
       const report = validateReport(form);
       let trustedStakeholder = report.clientStakeholder;
+      let submitterEmail = report.clientSubmitterEmail;
       if (getReporter) {
-        const resolved = await getReporter(request);
-        if (resolved == null || resolved.trim().length === 0) {
+        const norm = normalizeReporter(await getReporter(request));
+        if (!norm) {
           return jsonError(401, "unauthenticated");
         }
-        trustedStakeholder = resolved.slice(0, LIMITS.MAX_STAKEHOLDER_LEN);
+        if (norm.name) {
+          trustedStakeholder = norm.name.slice(0, LIMITS.MAX_STAKEHOLDER_LEN);
+        }
+        if (norm.email) {
+          submitterEmail = norm.email.slice(0, LIMITS.MAX_SUBMITTER_EMAIL_LEN);
+        }
       }
-      const outbound = buildOutboundForm(report, trustedStakeholder);
+      const outbound = buildOutboundForm(
+        report,
+        trustedStakeholder,
+        submitterEmail
+      );
       const result = await forwardToIngest({
         ingestUrl,
         ingestKey,
@@ -369,4 +419,4 @@ function createBugReportRoute(config) {
   return { POST };
 }
 
-export { ALLOWED_IMAGE_MIME, FIELD, INGEST_KEY_HEADER, LIMITS, SEVERITIES, TransportError, ValidationError, buildOutboundForm, createBugReportRoute, forwardToIngest, isAllowedImageMime, isSeverity, validateReport };
+export { ALLOWED_IMAGE_MIME, FIELD, INGEST_KEY_HEADER, LIMITS, SEVERITIES, TransportError, ValidationError, buildOutboundForm, createBugReportRoute, forwardToIngest, isAllowedImageMime, isPlausibleEmail, isSeverity, normalizeEmail, validateReport };

@@ -14,6 +14,11 @@ export type SubmissionInput = {
   userDetails: string;
   severity: Severity;
   stakeholder: string;
+  /**
+   * Client-supplied reporter email (degrade fallback). The server overwrites it
+   * with the trusted getReporter email when configured. Omitted when absent.
+   */
+  submitterEmail?: string;
   idempotencyKey: string;
   context: DiagnosticContext;
   pageUrl?: string;
@@ -36,6 +41,9 @@ export function buildSubmissionForm(input: SubmissionInput): FormData {
   );
   form.set(FIELD.SEVERITY, input.severity);
   form.set(FIELD.STAKEHOLDER, input.stakeholder);
+  if (input.submitterEmail) {
+    form.set(FIELD.SUBMITTER_EMAIL, input.submitterEmail);
+  }
   form.set(FIELD.IDEMPOTENCY_KEY, input.idempotencyKey);
 
   if (input.pageUrl) form.set(FIELD.PAGE_URL, input.pageUrl);

@@ -7,23 +7,51 @@
  * reporter resolver. No client value is baked in.
  */
 
-import { LIMITS } from "../shared/types.js";
+import {
+  LIMITS,
+  normalizeEmail,
+  type ReporterIdentity,
+} from "../shared/types.js";
 import { jsonError, TransportError, ValidationError } from "./errors.js";
 import { forwardToIngest } from "./transport.js";
 import { buildOutboundForm, validateReport } from "./validation.js";
 
 /**
- * Resolve the trusted reporter display name from the request (typically from
- * the host's session). Return `null`/`undefined` when no authenticated
- * reporter can be identified — the route then answers `401`.
+ * Resolve the trusted reporter from the request (typically from the host's
+ * session). Return:
+ *  - a `ReporterIdentity` (`{ email, name? }`) — preferred: `email` is the
+ *    stable key stamped as `submitter_email`;
+ *  - a bare `string` — legacy: treated as the display name only (no email);
+ *  - `null`/`undefined` — no authenticated reporter, the route answers `401`.
  */
 export type GetReporter = (
   request: Request,
 ) =>
   | string
+  | ReporterIdentity
   | null
   | undefined
-  | Promise<string | null | undefined>;
+  | Promise<string | ReporterIdentity | null | undefined>;
+
+type NormalizedReporter = { name?: string; email?: string };
+
+/** Normalize a getReporter result to trimmed name/email, or null if empty. */
+function normalizeReporter(
+  resolved: string | ReporterIdentity | null | undefined,
+): NormalizedReporter | null {
+  if (resolved == null) return null;
+  if (typeof resolved === "string") {
+    const name = resolved.trim();
+    return name.length > 0 ? { name } : null;
+  }
+  const email = resolved.email ? normalizeEmail(resolved.email) : "";
+  const name = resolved.name ? resolved.name.trim() : "";
+  if (email.length === 0 && name.length === 0) return null;
+  return {
+    email: email.length > 0 ? email : undefined,
+    name: name.length > 0 ? name : undefined,
+  };
+}
 
 export type CreateBugReportRouteConfig = {
   ingestUrl: string;
@@ -110,17 +138,31 @@ export function createBugReportRoute(
 
       // Resolve trusted reporter. If getReporter is set and cannot identify a
       // reporter, the request is unauthenticated -> 401. Without getReporter,
-      // fall back to the client-supplied name (already warned above).
+      // fall back to the client-supplied name/email (already warned above).
+      //
+      // The submitter email is the stable key: prefer the trusted value from
+      // getReporter; otherwise fall back to the validated client email (degrade
+      // path). Omitted entirely when neither is available.
       let trustedStakeholder = report.clientStakeholder;
+      let submitterEmail = report.clientSubmitterEmail;
       if (getReporter) {
-        const resolved = await getReporter(request);
-        if (resolved == null || resolved.trim().length === 0) {
+        const norm = normalizeReporter(await getReporter(request));
+        if (!norm) {
           return jsonError(401, "unauthenticated");
         }
-        trustedStakeholder = resolved.slice(0, LIMITS.MAX_STAKEHOLDER_LEN);
+        if (norm.name) {
+          trustedStakeholder = norm.name.slice(0, LIMITS.MAX_STAKEHOLDER_LEN);
+        }
+        if (norm.email) {
+          submitterEmail = norm.email.slice(0, LIMITS.MAX_SUBMITTER_EMAIL_LEN);
+        }
       }
 
-      const outbound = buildOutboundForm(report, trustedStakeholder);
+      const outbound = buildOutboundForm(
+        report,
+        trustedStakeholder,
+        submitterEmail,
+      );
 
       const result = await forwardToIngest({
         ingestUrl,

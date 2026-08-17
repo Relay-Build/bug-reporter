@@ -1,6 +1,6 @@
 {
   "name": "@relay-build/bug-reporter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reusable, client-agnostic in-app bug reporter widget and Next.js route factory for Relay apps.",
   "private": true,
   "license": "UNLICENSED",

@@ -3,6 +3,37 @@
 All notable changes to `@relay-build/bug-reporter` are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - Unreleased
+
+Stable, server-stamped reporter identity via `submitter_email`.
+
+### Added
+
+- Outbound `submitter_email` field — the stable reporter key. Base Camp dedupes
+  submitters by it, enriches a name-only record when it arrives, and auto-links
+  to a matching portal contact. The `stakeholder` name is kept for display.
+- `getReporter` may now return `{ email, name? }` (a `ReporterIdentity`) in
+  addition to the legacy name-only string. The route stamps the trusted
+  `submitter_email` and `stakeholder` from it, overwriting the client values;
+  a bare-string return stays fully backward-compatible.
+- `submitter_email` is normalized (trim + lower-case) and shape-checked; a
+  present-but-malformed client value is rejected with `400`.
+
+### Changed
+
+- The Reporter field in the widget is now **read-only** (shows `user.name` and
+  `user.email`). Identity comes from the signed-in account, not free text, so a
+  person can no longer be recorded under several typed name variants.
+- With no trusted email available (e.g. `getReporter` omitted or name-only),
+  the route falls back to the client `user.email` and omits `submitter_email`
+  entirely when there is none (degrade, not fail-closed).
+
+### Consumer migration
+
+- Update `getReporter` to return `{ email: user.email, name: displayName }`.
+- Ensure `user.email` is passed to `<BugReporter>` (already the case in Leopard).
+- Repoint the pinned dependency `#v0.1.0` → `#v0.2.0` and refresh the lockfile.
+
 ## [0.1.0] - 2026-08-07
 
 Initial release of the reusable, client-agnostic bug reporter.

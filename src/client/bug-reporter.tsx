@@ -151,7 +151,12 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [severity, setSeverity] = useState<Severity>("P1");
-  const [stakeholder, setStakeholder] = useState(user.name);
+  // Reporter identity is NOT user-editable: the display name comes from the
+  // app-provided `user` prop and the stable key is `user.email`. The server
+  // additionally overwrites both from the authenticated session (getReporter),
+  // so the reporter cannot be spoofed regardless of the client.
+  const stakeholder = user.name;
+  const submitterEmail = user.email;
   const [images, setImages] = useState<PreviewImage[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -187,7 +192,6 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
     setTitle("");
     setDetails("");
     setSeverity("P1");
-    setStakeholder(user.name);
     revokePreviews(images);
     setImages([]);
     setFileError(null);
@@ -302,6 +306,7 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
       userDetails: details,
       severity,
       stakeholder,
+      submitterEmail,
       idempotencyKey,
       context,
       pageUrl: pageUrlRef.current,
@@ -353,6 +358,7 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
     project,
     severity,
     stakeholder,
+    submitterEmail,
     title,
   ]);
 
@@ -483,13 +489,21 @@ function BugReporterPortal(props: PortalProps): React.ReactElement {
                   >
                     Reporter
                   </label>
+                  {/* Locked: identity comes from the signed-in account, not a
+                      free-text field, so reports attribute to one stable person. */}
                   <input
                     id={`${titleId}-reporter`}
                     className="rbbr-input"
                     value={stakeholder}
-                    maxLength={LIMITS.MAX_STAKEHOLDER_LEN}
-                    onChange={(e) => setStakeholder(e.target.value)}
+                    readOnly
+                    aria-readonly="true"
+                    tabIndex={-1}
                   />
+                  {submitterEmail ? (
+                    <span className="rbbr-severity-hint">
+                      Reporting as {submitterEmail}
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="rbbr-field">

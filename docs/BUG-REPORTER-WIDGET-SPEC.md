@@ -28,7 +28,7 @@ A reusable in-app "Report a bug" widget for **any** Relay Next.js + Supabase cli
 
 **Request** — `POST <ingest url>`, `multipart/form-data`
 - Header: `x-bug-ingest-key` (server-side only; §5)
-- Fields: `title`, `details`, `severity` (`P0|P1|P2`), `stakeholder` (reporter name), `posthog_replay_url`, `posthog_session_id`, `idempotency_key`, `page_url` (optional), `project` (optional label; Base Camp cross-checks it, never routes on it)
+- Fields: `title`, `details`, `severity` (`P0|P1|P2`), `stakeholder` (reporter display name), `submitter_email` (optional; the stable reporter key — Base Camp dedupes submitters by it, enriches a name-only record when it later arrives, and auto-links to a portal contact with a matching email), `posthog_replay_url`, `posthog_session_id`, `idempotency_key`, `page_url` (optional), `project` (optional label; Base Camp cross-checks it, never routes on it)
 - Files: `files` (0..n **manual** image attachments). Total body must stay under ~4.5 MB (Vercel serverless body limit) on each hop; compress + cap client-side.
 
 **Response:** `200 { id, url }` (`url` is internal-only, not shown to the reporter); `401` bad key; `403` project/key app mismatch (misconfiguration; non-retryable — the request's `project` label does not match the key's app); `400` bad body; `413` over cap; duplicate `idempotency_key` returns the existing `id`.
@@ -77,7 +77,7 @@ type BugReporterProps = {
 }
 ```
 
-**UI:** a fixed bug-icon button opens an accessible panel (focus trap, Escape, focus restore) with: Title (short), Details (textarea), Severity (P0/P1/P2 labeled need-now / need-soon / nice-to-fix), Reporter (prefilled from `user.name`, editable), and **manual** screenshot attach (drag/drop + file picker, multiple, with previews + removal).
+**UI:** a fixed bug-icon button opens an accessible panel (focus trap, Escape, focus restore) with: Title (short), Details (textarea), Severity (P0/P1/P2 labeled need-now / need-soon / nice-to-fix), Reporter (**read-only** — shows `user.name` and `user.email`; identity comes from the signed-in account, not free text, so reports attribute to one stable person), and **manual** screenshot attach (drag/drop + file picker, multiple, with previews + removal).
 
 **No automatic screenshot.** Session replay already captures the moment, so a static auto-shot is redundant and carries needless PII. Manual attachments are user-initiated, so the user controls their contents.
 
@@ -98,8 +98,8 @@ type BugReporterProps = {
 Returns a Next `{ POST }` handler. Config `{ ingestUrl, ingestKey, getReporter? }`. It:
 - reads the body with a byte cap before parsing (reject oversized → `413`),
 - validates the payload (title/details/severity present, file count + size caps, image MIME),
-- **stamps the trusted `stakeholder` server-side** via `getReporter()` (client name is display fallback only),
-- **rebuilds the outbound FormData** (drops unknown fields, guarantees the trusted stakeholder),
+- **stamps the trusted reporter server-side** via `getReporter()`, which returns `{ email, name? }` (or a legacy name-only string). The trusted `submitter_email` (stable key) and `stakeholder` (display name) overwrite the client values; the client values are a display/degrade fallback only,
+- **rebuilds the outbound FormData** (drops unknown fields, guarantees the trusted stakeholder + submitter_email),
 - forwards it to `ingestUrl` with the `x-bug-ingest-key` header via a pure transport that takes the key as an explicit argument (bounded timeout; map upstream 400/401/413 through, and network/timeout/bad-JSON to safe 502/504),
 - returns Base Camp's `{ id, url }`.
 

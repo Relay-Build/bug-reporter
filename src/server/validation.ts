@@ -8,7 +8,9 @@ import {
   FIELD,
   LIMITS,
   isAllowedImageMime,
+  isPlausibleEmail,
   isSeverity,
+  normalizeEmail,
   type Severity,
 } from "../shared/types.js";
 import { ValidationError } from "./errors.js";
@@ -20,6 +22,11 @@ export type ValidatedReport = {
   idempotencyKey: string;
   /** Reporter display name from the client (fallback only; may be overwritten). */
   clientStakeholder: string;
+  /**
+   * Reporter email from the client (fallback only; overwritten by the trusted
+   * getReporter email when configured). Normalized + shape-checked.
+   */
+  clientSubmitterEmail?: string;
   pageUrl?: string;
   project?: string;
   posthogSessionId?: string;
@@ -105,6 +112,23 @@ export function validateReport(form: FormData): ValidatedReport {
     LIMITS.MAX_STAKEHOLDER_LEN,
   );
 
+  // Optional client-supplied submitter email (a display/degrade fallback). The
+  // trusted value comes from getReporter server-side; this is only used when no
+  // trusted email is available. Reject a present-but-malformed value.
+  const rawSubmitterEmail = optionalBounded(
+    readString(form, FIELD.SUBMITTER_EMAIL),
+    FIELD.SUBMITTER_EMAIL,
+    LIMITS.MAX_SUBMITTER_EMAIL_LEN,
+  );
+  let clientSubmitterEmail: string | undefined;
+  if (rawSubmitterEmail !== undefined) {
+    const normalized = normalizeEmail(rawSubmitterEmail);
+    if (!isPlausibleEmail(normalized)) {
+      throw new ValidationError(400, "field submitter_email is not a valid email");
+    }
+    clientSubmitterEmail = normalized;
+  }
+
   const pageUrl = optionalBounded(
     readString(form, FIELD.PAGE_URL),
     FIELD.PAGE_URL,
@@ -175,6 +199,7 @@ export function validateReport(form: FormData): ValidatedReport {
     severity,
     idempotencyKey,
     clientStakeholder,
+    clientSubmitterEmail,
     pageUrl,
     project,
     posthogSessionId,
@@ -186,11 +211,13 @@ export function validateReport(form: FormData): ValidatedReport {
 /**
  * Rebuild the outbound FormData from validated values only. Drops unknown
  * fields, appends optional values only when present, and guarantees the
- * trusted stakeholder value.
+ * trusted stakeholder value. `submitterEmail` (the stable key) is appended
+ * only when a value is available (trusted or client fallback).
  */
 export function buildOutboundForm(
   report: ValidatedReport,
   trustedStakeholder: string,
+  submitterEmail?: string,
 ): FormData {
   const out = new FormData();
   out.set(FIELD.TITLE, report.title);
@@ -198,6 +225,9 @@ export function buildOutboundForm(
   out.set(FIELD.SEVERITY, report.severity);
   out.set(FIELD.IDEMPOTENCY_KEY, report.idempotencyKey);
   out.set(FIELD.STAKEHOLDER, trustedStakeholder);
+  if (submitterEmail !== undefined && submitterEmail.length > 0) {
+    out.set(FIELD.SUBMITTER_EMAIL, submitterEmail);
+  }
 
   if (report.pageUrl !== undefined) out.set(FIELD.PAGE_URL, report.pageUrl);
   if (report.project !== undefined) out.set(FIELD.PROJECT, report.project);

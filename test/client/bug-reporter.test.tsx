@@ -163,6 +163,20 @@ describe("BugReporter — submission", () => {
     expect(form.get("project")).toBe("proj-label");
   });
 
+  it("locks the reporter field and sends submitter_email from user.email", async () => {
+    const user = await openAndFill();
+    // Reporter field is read-only (not user-editable).
+    const reporter = screen.getByLabelText("Reporter") as HTMLInputElement;
+    expect(reporter).toHaveAttribute("readonly");
+    expect(reporter.value).toBe("Ada Lovelace");
+
+    await user.click(screen.getByRole("button", { name: /send report/i }));
+    const form = await getLatestFormData();
+    expect(form.get("submitter_email")).toBe("ada@example.com");
+    // Display name still sent as stakeholder.
+    expect(form.get("stakeholder")).toBe("Ada Lovelace");
+  });
+
   it("omits replay fields when there is no session id", async () => {
     const user = await openAndFill();
     await user.click(screen.getByRole("button", { name: /send report/i }));

@@ -28,6 +28,9 @@ export {
   ALLOWED_IMAGE_MIME,
   FIELD,
   INGEST_KEY_HEADER,
+  isPlausibleEmail,
+  normalizeEmail,
   type Severity,
   type IngestSuccess,
+  type ReporterIdentity,
 } from "./shared/types.js";

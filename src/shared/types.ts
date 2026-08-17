@@ -49,6 +49,7 @@ export const LIMITS = {
   MAX_PAGE_URL_LEN: 2_000,
   MAX_PROJECT_LEN: 200,
   MAX_STAKEHOLDER_LEN: 300,
+  MAX_SUBMITTER_EMAIL_LEN: 320,
   MAX_SESSION_ID_LEN: 200,
   MAX_REPLAY_URL_LEN: 2_000,
   MAX_IDEMPOTENCY_KEY_LEN: 200,
@@ -69,6 +70,28 @@ export function isAllowedImageMime(mime: string): boolean {
   return (ALLOWED_IMAGE_MIME as readonly string[]).includes(mime);
 }
 
+/**
+ * Conservative plausibility check for an email used as the stable submitter
+ * key. Deliberately lenient (one `@`, a dot in the domain, no spaces) — real
+ * validation of a login identity happens upstream; this only rejects garbage.
+ */
+export function isPlausibleEmail(value: string): boolean {
+  if (value.length > LIMITS.MAX_SUBMITTER_EMAIL_LEN) return false;
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value);
+}
+
+/** Normalize an email to a stable key: trimmed + lower-cased. */
+export function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+/**
+ * A resolved reporter identity. `email` is the stable, unique join key Base
+ * Camp dedupes/links on (`submitter_email`); `name` is an optional display
+ * name Base Camp may enrich or override from the email.
+ */
+export type ReporterIdentity = { email: string; name?: string };
+
 /** The success payload returned by the Base Camp ingest endpoint (§2). */
 export type IngestSuccess = {
   id: string;
@@ -82,6 +105,7 @@ export const FIELD = {
   DETAILS: "details",
   SEVERITY: "severity",
   STAKEHOLDER: "stakeholder",
+  SUBMITTER_EMAIL: "submitter_email",
   REPLAY_URL: "posthog_replay_url",
   SESSION_ID: "posthog_session_id",
   IDEMPOTENCY_KEY: "idempotency_key",
